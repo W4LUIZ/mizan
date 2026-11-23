@@ -20,7 +20,7 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const longDate = (k) => { const d = parseKey(k); return DAYS[d.getDay()] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()]; };
 
-const VERSION = '2026-11-18.2';
+const VERSION = '2026-11-23.1';
 const ICON = {
   today: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   library: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
@@ -935,7 +935,14 @@ function sheetFoodEdit(s) {
     <label class="f">Group<select class="input" id="fe-group" data-in="feF" data-f="group">${GROUPS.map((g) => `<option ${d.group === g ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
     ${s.note ? `<p class="note">${esc(s.note)}</p>` : ''}
     ${isNew && d.barcode ? `<button class="btn ghost block" data-act="linkOpen">Already in the library? Link this barcode to it</button>` : ''}
-    <label class="btn ghost block" style="display:flex;gap:8px;align-items:center;justify-content:center;cursor:pointer">${s.ocr ? `<span>${esc(s.ocr)}</span>` : `${icon('doc', 20)}<span>Read label photo</span><input type="file" accept="image/*" data-in="labelPick" style="display:none">`}</label>
+    ${s.ocr ? `<div class="btn ghost block" style="display:flex;justify-content:center">${esc(s.ocr)}</div>` : `<div class="row" style="gap:8px">
+      <button class="btn grow" data-act="labelPaste" style="display:flex;gap:8px;align-items:center;justify-content:center">${icon('copy', 20)}<span>Paste label text</span></button>
+      <label class="btn ghost" style="display:flex;gap:6px;align-items:center;justify-content:center;cursor:pointer" aria-label="Read label photo">${icon('doc', 20)}<span>Photo</span><input type="file" accept="image/*" data-in="labelPick" style="display:none"></label></div>`}
+    ${s.pasteOpen ? `<div class="card" style="margin:0;display:flex;flex-direction:column;gap:10px">
+      <div class="row"><b class="grow">Paste the nutrition label</b><button class="icon-btn" data-act="labelPasteClose" aria-label="Close" style="background:none">${icon('x', 18)}</button></div>
+      <p class="note" style="margin:0"><b>iPhone:</b> open the Camera, point it at the nutrition table, tap the text icon (bottom right), then <b>Select All → Copy</b>.<br><b>Android:</b> open Google Lens on the table, tap <b>Text → Select all → Copy</b>.<br>Then come back and paste below. If the label is in both languages, copy the English side.</p>
+      <textarea class="input" id="fe-paste" data-in="feP" rows="5" placeholder="Paste here" style="resize:vertical;min-height:110px">${esc(s.pasteText || '')}</textarea>
+      <button class="btn block" data-act="labelFill">Fill in the numbers</button></div>` : ''}
     <div class="f" style="font-size:13px;font-weight:700;color:var(--muted)">The label gives values</div>
     <div class="seg" role="group"><button data-act="feBasis" data-v="100" aria-pressed="${d.basis === '100'}">Per 100 g</button><button data-act="feBasis" data-v="serving" aria-pressed="${d.basis === 'serving'}">Per serving</button></div>
     ${d.basis === 'serving' ? `<div class="grid2"><label class="f">Serving name<input class="input" id="fe-sname" data-in="feF" data-f="sName" value="${esc(d.sName)}" placeholder="1 bar"></label>
@@ -1091,6 +1098,17 @@ const OCR = {
     return data.text || '';
   }
 };
+function applyLabel(s, r, source) {
+    const d = s.d; const v = (x, dp) => x == null ? '' : dp ? r1(x) : Math.round(x);
+    d.raw = { k: v(r.k), p: v(r.p, 1), c: v(r.c, 1), f: v(r.f, 1) };
+    if (r.basis === '100') {
+      d.basis = '100';
+      if (r.servingG && !d.units.some((u) => num(u.g) === r.servingG)) d.units.push({ l: '1 serving', g: r.servingG });
+    } else { d.basis = 'serving'; d.sName = d.sName || '1 serving'; d.sG = r.servingG || d.sG || ''; }
+    const miss = [['k', 'calories'], ['p', 'protein'], ['c', 'carbs'], ['f', 'fat']].filter(([k]) => d.raw[k] === '').map(([, l]) => l);
+    s.note = 'Filled in from the label ' + (source === 'text' ? 'text' : 'photo') + ', ' + (r.basis === '100' ? 'per 100 g' : 'per serving') + '. Check each number before saving.' + (miss.length ? ' Couldn’t read: ' + miss.join(', ') + '.' : '');
+    renderSheet();
+}
 // Label photos: shrink very large photos, upscale small ones, grayscale for cleaner text.
 function labelImage(file) {
   return new Promise((res, rej) => {
@@ -1699,6 +1717,20 @@ const A = {
     const es = dayData(S.ui.day).entries.filter((e) => e.meal === d.meal); if (!es.length) return;
     S.ui.sheets = []; pushSheet({ type: 'copyTo', items: es.map(clone), to: S.ui.day === today() ? addDays(today(), 1) : today(), meal: d.meal, fromMeal: d.meal });
   },
+  async labelPaste() {
+    const s = topSheet(); let text = '';
+    try { if (navigator.clipboard && navigator.clipboard.readText) text = await navigator.clipboard.readText(); } catch (e) { text = ''; }
+    const r = text && /\d/.test(text) ? parseLabel(text) : null;
+    if (r && r.found >= 2) { s.pasteOpen = false; applyLabel(s, r, 'text'); return; }
+    s.pasteOpen = true; s.pasteText = text || ''; renderSheet();
+    setTimeout(() => { const t = $('#fe-paste'); if (t) t.focus(); }, 50);
+  },
+  labelFill() {
+    const s = topSheet(); const r = parseLabel(s.pasteText || '');
+    if (!r || r.found < 2) { toast('Couldn’t find the numbers. Copy the whole nutrition table and try again'); return; }
+    s.pasteOpen = false; applyLabel(s, r, 'text');
+  },
+  labelPasteClose() { const s = topSheet(); s.pasteOpen = false; renderSheet(); },
   ctDay(d) { const s = topSheet(); s.to = d.k; renderSheet(); },
   ctMeal(d) { const s = topSheet(); s.meal = d.m; renderSheet(); },
   ctSave() {
@@ -2008,6 +2040,7 @@ const IN = {
     renderSheet();
   },
   qaF(el) { topSheet()[el.dataset.f] = el.value; },
+  feP(el) { topSheet().pasteText = el.value; },
   ctDate(el) {
     const s = topSheet(); if (!el.value) return; s.to = el.value;
     document.querySelectorAll('#ctChips .chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === s.to)));
@@ -2022,16 +2055,8 @@ const IN = {
     try { r = parseLabel(await OCR.read(file)); } catch (e) { console.error('label read', e); r = null; }
     if (topSheet() !== s) return;
     s.ocr = '';
-    if (!r || r.found < 2) { renderSheet(); toast('Couldn’t read that clearly. Try a closer, flat, well-lit photo of just the nutrition table'); return; }
-    const d = s.d; const v = (x, dp) => x == null ? '' : dp ? r1(x) : Math.round(x);
-    d.raw = { k: v(r.k), p: v(r.p, 1), c: v(r.c, 1), f: v(r.f, 1) };
-    if (r.basis === '100') {
-      d.basis = '100';
-      if (r.servingG && !d.units.some((u) => num(u.g) === r.servingG)) d.units.push({ l: '1 serving', g: r.servingG });
-    } else { d.basis = 'serving'; d.sName = d.sName || '1 serving'; d.sG = r.servingG || d.sG || ''; }
-    const miss = [['k', 'calories'], ['p', 'protein'], ['c', 'carbs'], ['f', 'fat']].filter(([k]) => d.raw[k] === '').map(([, l]) => l);
-    s.note = 'Filled in from the label photo, ' + (r.basis === '100' ? 'per 100 g' : 'per serving') + '. Check each number before saving.' + (miss.length ? ' Couldn’t read: ' + miss.join(', ') + '.' : '');
-    renderSheet();
+    if (!r || r.found < 2) { renderSheet(); toast('Couldn’t read that clearly. Try Paste label text instead'); return; }
+    applyLabel(s, r, 'photo');
   },
   async photoPick(el) {
     const file = el.files && el.files[0]; const s = topSheet(); const slot = el.dataset.slot; if (!file || !s) return;
