@@ -20,7 +20,7 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const longDate = (k) => { const d = parseKey(k); return DAYS[d.getDay()] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()]; };
 
-const VERSION = '2026-11-23.1';
+const VERSION = '2026-11-27.1';
 const ICON = {
   today: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   library: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
@@ -221,7 +221,7 @@ function recipeTotals(r) {
   const t = { k: 0, p: 0, c: 0, f: 0, g: 0 };
   (r.items || []).forEach((it) => {
     const f = food(it.foodId); if (!f) return;
-    const m = macrosOf(f, 'raw', it.g, -1);
+    const m = macrosOf(f, it.state === 'cooked' && f.cooked ? 'cooked' : 'raw', it.g, -1);
     t.k += m.k; t.p += m.p; t.c += m.c; t.f += m.f; t.g += it.g;
   });
   const s = Math.max(r.servings || 1, 0.5);
@@ -973,15 +973,19 @@ function sheetRecipe(s) {
   const d = s.d; const tot = recipeTotals({ items: d.items, servings: num(d.servings) || 1 });
   const rows = d.items.map((it, i) => {
     const f = food(it.foodId); if (!f) return '';
-    const m = macrosOf(f, 'raw', num(it.g), -1);
-    return `<div class="item"><span class="grow"><span class="name">${esc(f.name)}</span><span class="sub">${fmt(m.k)} kcal · P ${r0(m.p)} g</span></span>
-      <input class="input" style="width:90px;text-align:right" id="ri-${i}" data-in="riG" data-i="${i}" inputmode="decimal" value="${esc(it.g)}" aria-label="Grams of ${esc(f.name)}"><span class="small muted">g ${esc((f.rawLabel || '').toLowerCase())}</span>
-      <button class="icon-btn" data-act="riDel" data-i="${i}" aria-label="Remove ${esc(f.name)}" style="background:none">${icon('x', 18)}</button></div>`;
+    const cooked = it.state === 'cooked' && !!f.cooked;
+    const m = macrosOf(f, cooked ? 'cooked' : 'raw', num(it.g), -1);
+    const del = `<button class="icon-btn" data-act="riDel" data-i="${i}" aria-label="Remove ${esc(f.name)}" style="background:none">${icon('x', 18)}</button>`;
+    const stateCtl = f.cooked ? `<div class="ri-state"><div class="seg mini grow" role="group" aria-label="${esc(f.name)} weighed as"><button data-act="riState" data-i="${i}" data-v="raw" aria-pressed="${!cooked}">${esc(f.rawLabel || 'Raw')}</button><button data-act="riState" data-i="${i}" data-v="cooked" aria-pressed="${cooked}">Cooked</button></div>${del}</div>`
+      : `<span class="small muted">${esc((f.rawLabel || '').toLowerCase())}</span>${del}`;
+    return `<div class="item" style="flex-wrap:wrap"><span class="grow"><span class="name">${esc(f.name)}</span><span class="sub">${fmt(m.k)} kcal · P ${r0(m.p)} g</span></span>
+      <input class="input" style="width:84px;text-align:right" id="ri-${i}" data-in="riG" data-i="${i}" inputmode="decimal" value="${esc(it.g)}" aria-label="Grams of ${esc(f.name)}"><span class="small muted">g</span>
+      ${stateCtl}</div>`;
   }).join('');
   return `${sheetTop(s.id ? 'Edit recipe' : 'New recipe', 'Shared library')}
     <label class="f">Recipe name<input class="input" id="re-name" data-in="reF" data-f="name" value="${esc(d.name)}" placeholder="Chicken pasta"></label>
     <label class="f">Makes how many servings?<input class="input" id="re-serv" data-in="reF" data-f="servings" inputmode="decimal" value="${esc(d.servings)}"></label>
-    <div class="list"><div class="meal-head"><div><h2>Ingredients</h2><span class="small muted">Raw or dry weight, as they go in the pot</span></div><button class="add-btn" data-act="riAdd" aria-label="Add ingredient">+</button></div>
+    <div class="list"><div class="meal-head"><div><h2>Ingredients</h2><span class="small muted">Weigh raw or cooked; switch meat, fish, rice and pasta to Cooked if you weighed them after cooking</span></div><button class="add-btn" data-act="riAdd" aria-label="Add ingredient">+</button></div>
       ${rows || '<div class="empty">Add the ingredients and their weights.</div>'}</div>
     <section class="card" id="reTotals"><div class="row"><div class="grow"><div class="small muted">Per serving</div><div class="num" style="font-size:26px">${fmt(tot.per.k)} kcal</div></div>
       <div style="text-align:right" class="small muted">Whole dish<br><b class="num" style="color:var(--fg)">${fmt(tot.total.k)} kcal</b></div></div>
@@ -1891,11 +1895,12 @@ const A = {
   openRecipe(d) { const r = S.recipes[d.id]; if (!r) return; pushSheet({ type: 'recipe', id: d.id, d: JSON.parse(JSON.stringify({ name: r.name, servings: r.servings, items: r.items, potG: r.potG || '' })) }); },
   riAdd() { pushSheet({ type: 'pickIng', q: '' }); },
   ingPick(d) { S.ui.sheets.pop(); const r = topSheet(); const f = food(d.id); r.d.items.push({ foodId: d.id, g: f && f.units[0] && !unitLabelState(f.units[0].l) ? f.units[0].g : 100 }); renderSheet(); },
+  riState(d) { const it = topSheet().d.items[num(d.i)]; if (!it) return; it.state = d.v === 'cooked' ? 'cooked' : 'raw'; renderSheet(); },
   riDel(d) { topSheet().d.items.splice(num(d.i), 1); renderSheet(); },
   reSave() {
     const s = topSheet(); const d = s.d; const id = s.id || ('r-' + uid());
     const prev = S.recipes[id] || {}; const pot = num(d.potG) > 0 ? num(d.potG) : null;
-    S.recipes[id] = { id, name: d.name.trim(), servings: num(d.servings) || 1, items: d.items.map((it) => ({ foodId: it.foodId, g: num(it.g) })), by: prev.by || profile().name || '', updated: Date.now() };
+    S.recipes[id] = { id, name: d.name.trim(), servings: num(d.servings) || 1, items: d.items.map((it) => Object.assign({ foodId: it.foodId, g: num(it.g) }, it.state === 'cooked' ? { state: 'cooked' } : {})), by: prev.by || profile().name || '', updated: Date.now() };
     if (pot) Object.assign(S.recipes[id], { potG: pot, potAt: pot === prev.potG ? prev.potAt : Date.now(), potBy: pot === prev.potG ? prev.potBy : (profile().name || '') });
     Store.recipe(id); toast('Recipe saved'); popSheet();
   },
@@ -2104,7 +2109,7 @@ const IN = {
   }
 };
 function updateRecipeTotals() {
-  const s = topSheet(); const d = s.d; const tot = recipeTotals({ items: d.items.map((i) => ({ foodId: i.foodId, g: num(i.g) })), servings: num(d.servings) || 1 });
+  const s = topSheet(); const d = s.d; const tot = recipeTotals({ items: d.items.map((i) => ({ foodId: i.foodId, g: num(i.g), state: i.state })), servings: num(d.servings) || 1 });
   const box = $('#reTotals'); if (box) box.querySelector('.num').textContent = fmt(tot.per.k) + ' kcal';
   const b = $('#reSaveBtn'); if (b) b.disabled = !(d.name && d.name.trim() && d.items.length);
   const chips = box && box.querySelectorAll('.mchip'); if (chips && chips.length === 3) { chips[0].textContent = 'P ' + r0(tot.per.p) + ' g'; chips[1].textContent = 'C ' + r0(tot.per.c) + ' g'; chips[2].textContent = 'F ' + r0(tot.per.f) + ' g'; }
