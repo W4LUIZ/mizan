@@ -20,7 +20,23 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const longDate = (k) => { const d = parseKey(k); return DAYS[d.getDay()] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()]; };
 
-const VERSION = '2026-12-01.1';
+const VERSION = '2026-12-03.1';
+// Release notes shown once to each person after an update (newest first). Add an entry with each release.
+const CHANGELOG = [
+  { v: '2026-12-03.1', title: 'Race week carb loading', items: [
+    ['🍝', 'Race week carb loading', 'Settings → Race week carb loading. Set a race date and for the 7 days before it you eat at maintenance with 55–70% of calories from carbs. It switches off after race day.'],
+    ['✨', 'What’s new', 'This screen. After each update you’ll see what changed. You can reopen it any time from Settings.']] },
+  { v: '2026-12-01.1', title: 'Snap label', items: [
+    ['📸', 'Snap label', 'When a barcode isn’t found, photograph the nutrition table and Mizan fills in the numbers, even on curved packs and Arabic labels.']] },
+  { v: '2026-11-27.1', title: 'Cooked weights in recipes', items: [
+    ['🍗', 'Raw or cooked ingredients', 'In a recipe, switch chicken, meat, fish, rice or pasta to Cooked if you weighed it after cooking.']] },
+  { v: '2026-11-23.1', title: 'Paste label text', items: [
+    ['📋', 'Paste label text', 'Copy a nutrition label with your phone’s camera text tool and paste it in. Arabic labels work too.']] },
+  { v: '2026-11-18.2', title: 'Meal macros and more', items: [
+    ['🥩', 'Macros under each meal', 'See protein, carbs and fat for every meal on Today.'],
+    ['📊', 'Weekly story', 'The Sunday summary is now an animated story with a coach’s verdict and next week’s targets.'],
+    ['📄', 'Copy anything', 'Copy any logged item or whole meal to any day and meal.']] }
+];
 const ICON = {
   today: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   library: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
@@ -248,8 +264,24 @@ function calcTargets(p) {
   const carbs = Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));
   return { kcal, protein, fat, carbs, maint: Math.round(maint / 10) * 10, floor };
 }
+// Race-week carb loading: the 7 days before the race plus race day eat at maintenance with most calories from carbs.
+function raceInfo(k) {
+  const r = S.core.settings.race; if (!r || !r.date || !k) return null;
+  const d = Math.round((parseKey(r.date) - parseKey(k)) / 864e5); // days until race
+  if (d < 0 || d > 7) return null;
+  return { daysTo: d, phase: d <= 2 && d >= 1 ? 'load' : d === 0 ? 'race' : 'build', carbPct: d <= 2 && d >= 1 ? 0.70 : d === 0 ? 0.60 : 0.55, name: r.name || 'your race', date: r.date };
+}
+function carbLoadTargets(t, ri) {
+  const p = profile() || {}; const kcal = t.maint || t.kcal;
+  const protein = Math.round(1.6 * (latestWeight() || p.weight || 70) / 5) * 5;
+  let carbs = Math.round(kcal * ri.carbPct / 4);
+  let fat = Math.round((kcal - protein * 4 - carbs * 4) / 9);
+  if (fat < 30) { fat = 30; carbs = Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4)); }
+  return { kcal, protein, carbs, fat, maint: t.maint, floor: t.floor, carbLoad: ri };
+}
 function baseFor(k) {
   const t = S.core.targets; if (!t) return { kcal: 2000, protein: 120, carbs: 220, fat: 65 };
+  const ri = raceInfo(k); if (ri && t.maint) return carbLoadTargets(t, ri);
   if (S.core.settings.maintenance && t.maint) {
     const extra = t.maint - t.kcal;
     return { kcal: t.maint, protein: t.protein, fat: t.fat, carbs: t.carbs + Math.max(0, extra) / 4 };
@@ -319,7 +351,7 @@ function render() {
   const body = v === 'library' ? renderLibrary() : v === 'progress' ? renderProgress() : v === 'settings' ? renderSettings() : renderToday();
   app.innerHTML = body + renderNav();
   renderSheet();
-  setTimeout(maybeWeekly, 0);
+  setTimeout(maybePopups, 0);
 }
 function renderNav() {
   const t = (id, label) => `<button class="tab" data-act="nav" data-v="${id}" ${S.ui.view === id ? 'aria-current="page"' : ''}>${icon(id)}${label}</button>`;
@@ -415,12 +447,13 @@ function renderToday() {
   }).join('');
   return `<main class="screen">
     ${dayHeader(k, dayTag(k))}${viewSwitch()}
+    ${base.carbLoad ? raceBanner(base) : ''}
     <section class="card ring-card" aria-label="Calories">
       <div class="ring"><svg width="196" height="196" viewBox="0 0 196 196" aria-hidden="true">
         <circle cx="98" cy="98" r="84" fill="none" stroke="var(--track)" stroke-width="14"/>
         <circle cx="98" cy="98" r="84" fill="none" stroke="${over ? 'var(--bad)' : 'var(--acc)'}" stroke-width="14" stroke-linecap="round" stroke-dasharray="${(C * frac).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 98 98)"/></svg>
         <div class="center"><div class="num big" style="${over ? 'color:var(--bad)' : ''}">${fmt(Math.abs(left))}</div><div class="small muted" style="font-weight:600;margin-top:6px">${over ? 'kcal over' : 'kcal left'}</div></div></div>
-      <div class="trio"><div><div class="num">${fmt(base.kcal)}</div><div class="small muted">${S.core.settings.maintenance ? 'Maintenance' : 'Base target'}</div></div>
+      <div class="trio"><div><div class="num">${fmt(base.kcal)}</div><div class="small muted">${base.carbLoad ? 'Carb load' : S.core.settings.maintenance ? 'Maintenance' : 'Base target'}</div></div>
         <div><div class="num" style="color:var(--acc)">+${fmt(ex)}</div><div class="small muted">Exercise</div></div>
         <div><div class="num">${fmt(tot.k)}</div><div class="small muted">Eaten</div></div></div>
     </section>
@@ -582,6 +615,14 @@ function renderCheckin() {
 }
 
 // ---------------------------------------------------------------- Settings
+function raceBanner(base) {
+  const ri = base.carbLoad; const pct = Math.round(ri.carbPct * 100);
+  const when = ri.daysTo === 0 ? 'Race day! 🏁' : ri.daysTo === 1 ? 'Race tomorrow' : ri.daysTo + ' days to ' + esc(ri.name);
+  const tip = ri.phase === 'load' ? `Final loading day: ${pct}% of calories from carbs (${base.carbs} g). Rice, bread, pasta, dates, juice; keep fat and fibre low.`
+    : ri.phase === 'race' ? `Eat a familiar carb-rich breakfast 3–4 hours before the start, then fuel during the race as you practised.`
+    : `Carb-loading week: eat at maintenance, ${pct}% of calories from carbs (${base.carbs} g). No deficit this week.`;
+  return `<section class="card race-banner" aria-label="Carb loading"><div class="row" style="gap:10px"><span style="font-size:26px">🍝</span><div class="grow"><b>${when}</b><div class="small" style="margin-top:2px">${tip}</div></div></div></section>`;
+}
 function renderSettings() {
   const p = profile(); const t = S.core.targets; const st = S.core.settings;
   const row = (label, value, act, extra = '') => `<button class="item" data-act="${act}" ${extra}><span class="grow" style="font-weight:700">${label}</span><span class="muted">${value}</span><span class="muted">${icon('right', 18)}</span></button>`;
@@ -593,8 +634,11 @@ function renderSettings() {
     <div class="eyebrow">Targets</div>
     <div class="list">${row('Base calories', fmt(t.kcal) + ' kcal', 'editTargets')}${row('Protein', t.protein + ' g', 'editTargets')}
       ${row('Weekly goal', p.goal === 'maintain' ? 'Maintain' : (p.goal === 'lose' ? '−' : '+') + p.pace + ' kg', 'editProfile')}
-      <div class="item"><span class="grow"><b>Maintenance mode</b><span class="sub wrap">For taper and race weeks: eat at maintenance (${fmt(t.maint)} kcal)</span></span>
-        <button class="toggle" role="switch" aria-checked="${!!st.maintenance}" aria-label="Maintenance mode" data-act="toggleMaint"></button></div></div>
+      <div class="item"><span class="grow"><b>Maintenance mode</b><span class="sub wrap">For a break or taper: eat at maintenance (${fmt(t.maint)} kcal)</span></span>
+        <button class="toggle" role="switch" aria-checked="${!!st.maintenance}" aria-label="Maintenance mode" data-act="toggleMaint"></button></div>
+      <div class="item"><span class="grow"><b>Race week carb loading</b><span class="sub wrap">${st.race && st.race.date ? `${esc(st.race.name || 'Race')} on ${dayLabel(st.race.date)} · loading ${dayLabel(addDays(st.race.date, -7))} to race day` : 'The 7 days before a race: maintenance calories, 55–70% from carbs'}</span>${st.race && st.race.date ? '<button class="link small" data-act="raceEdit" style="padding:4px 0">Change race</button>' : ''}</span>
+        <button class="toggle" role="switch" aria-checked="${!!(st.race && st.race.date)}" aria-label="Race week carb loading" data-act="toggleRace"></button></div></div>
+    <div class="list">${row('What’s new', 'Version ' + VERSION, 'whatsNewOpen')}</div>
     <div class="eyebrow">Appearance</div>
     <div class="list"><div class="item"><span class="grow"><b>Colour</b><span class="sub wrap">Light or dark follows your phone</span></span>
       <div class="row" style="gap:12px">${[['purple', '#A78BFA'], ['green', '#4ADE80'], ['blue', '#7DD3FC']].map(([n, c]) => `<button class="swatch" style="background:${c}" data-act="accent" data-a="${n}" aria-pressed="${st.accent === n}" aria-label="${n}"></button>`).join('')}</div></div></div>
@@ -772,7 +816,7 @@ function renderSheet(scrollTop) {
 function renderSheetInner(scrollTop) {
   const el = $('#sheet'); const s = topSheet();
   if (!s) { Scanner.stop(); clearTimeout(storyTimer); el.classList.remove('story-mode'); el.hidden = true; el.innerHTML = ''; document.body.style.overflow = ''; return; }
-  const html = { log: sheetLog, amount: sheetAmount, quick: sheetQuick, foodEdit: sheetFoodEdit, recipe: sheetRecipe, pickIng: sheetPickIng, workout: sheetWorkout, weight: sheetWeight, entry: sheetAmount, saveMeal: sheetSaveMeal, copyMeal: sheetCopyMeal, copyTo: sheetCopyTo, targets: sheetTargets, copyFrom: sheetCopyFrom, scan: sheetScan, linkCode: sheetLinkCode, measure: sheetMeasure, measureHistory: sheetMeasureHistory, photoCompare: sheetPhotoCompare, weekly: sheetWeekly }[s.type](s);
+  const html = { log: sheetLog, amount: sheetAmount, quick: sheetQuick, foodEdit: sheetFoodEdit, recipe: sheetRecipe, pickIng: sheetPickIng, workout: sheetWorkout, weight: sheetWeight, entry: sheetAmount, saveMeal: sheetSaveMeal, copyMeal: sheetCopyMeal, copyTo: sheetCopyTo, race: sheetRace, whatsNew: sheetWhatsNew, targets: sheetTargets, copyFrom: sheetCopyFrom, scan: sheetScan, linkCode: sheetLinkCode, measure: sheetMeasure, measureHistory: sheetMeasureHistory, photoCompare: sheetPhotoCompare, weekly: sheetWeekly }[s.type](s);
   el.innerHTML = `<div class="in">${html}</div>`; el.hidden = false; document.body.style.overflow = 'hidden';
   if (scrollTop) el.scrollTop = 0;
   if (s.type === 'scan') Scanner.attach(); else Scanner.stop();
@@ -1045,6 +1089,45 @@ function dayLabel(k) {
   const d = parseKey(k); return DAYS[d.getDay()].slice(0, 3) + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3);
 }
 function ctButtonText(s) { return `Copy to ${s.meal}, ${dayLabel(s.to)}`; }
+function sheetRace(s) {
+  const p = profile() || {}; const t = S.core.targets || {};
+  const prev = s.date ? carbLoadTargets(t, { carbPct: 0.55 }) : null; const prevL = s.date ? carbLoadTargets(t, { carbPct: 0.70 }) : null;
+  return `${sheetTop('Race week carb loading', 'Set your race date')}
+    <label class="f">Race date<input class="input" type="date" id="race-date" data-in="raceF" data-f="date" value="${esc(s.date || '')}" min="${today()}"></label>
+    <label class="f">Race name (optional)<input class="input" id="race-name" data-in="raceF" data-f="name" value="${esc(s.name || '')}" placeholder="e.g. Riyadh Marathon"></label>
+    <div class="card" style="margin:0"><b>How it works</b>
+      <p class="note" style="margin:6px 0 0">From 7 days before the race until race day, your calories go up to maintenance (about ${fmt(t.maint || 0)} kcal, no deficit) and carbs take over. Workout calories still add on top.</p>
+      <ul class="note" style="margin:6px 0 0;padding-left:18px">
+        <li><b>Days 7–3 before:</b> 55% of calories from carbs${prev ? ` (about ${prev.carbs} g)` : ''}</li>
+        <li><b>Last 2 days:</b> 70% from carbs${prevL ? ` (about ${prevL.carbs} g)` : ''}, lower fat and fibre</li>
+        <li><b>Race day:</b> 60% from carbs</li>
+        <li>Protein stays at about ${Math.round(1.6 * (latestWeight() || p.weight || 70) / 5) * 5} g a day</li></ul>
+      <p class="note" style="margin:6px 0 0">It switches itself off after race day and your normal targets come back.</p></div>
+    <button class="btn block" data-act="raceSave">Turn on for this race</button>`;
+}
+function sheetWhatsNew(s) {
+  const fresh = CHANGELOG.filter((c) => !s.since || c.v > s.since); const shown = fresh.length ? fresh : CHANGELOG.slice(0, 1);
+  const older = CHANGELOG.filter((c) => !shown.includes(c));
+  const block = (c, big) => `<div class="wn-rel"><div class="small muted" style="font-weight:700">Version ${esc(c.v)}</div>
+    ${c.items.map(([e, t, d]) => `<div class="wn-item${big ? '' : ' small'}"><span class="wn-emoji">${e}</span><div><b>${esc(t)}</b><div class="${big ? 'note' : 'small muted'}" style="margin:2px 0 0">${esc(d)}</div></div></div>`).join('')}</div>`;
+  return `${sheetTop('What’s new in Mizan', 'You’re on version ' + VERSION, true)}
+    ${shown.map((c) => block(c, true)).join('')}
+    ${older.length ? `<details class="wn-older"><summary class="small" style="font-weight:700">Earlier updates</summary>${older.map((c) => block(c, false)).join('')}</details>` : ''}
+    <button class="btn block" data-act="close">Got it</button>`;
+}
+function maybeWhatsNew() {
+  if (S.ui.phase !== 'app' || !profile() || S.ui.editing || topSheet() || S.ui.viewing) return false;
+  const st = S.core.settings; const seen = st.seenVersion || '';
+  if (seen >= VERSION) return false;
+  st.seenVersion = VERSION; save('core');
+  if (!CHANGELOG.some((c) => c.v > seen)) return false;
+  pushSheet({ type: 'whatsNew', since: seen }); return true;
+}
+function maybePopups() {
+  const r = S.core.settings && S.core.settings.race;
+  if (r && r.date && r.date < today()) { S.core.settings.race = null; save('core'); } // race is over
+  if (!maybeWhatsNew()) maybeWeekly();
+}
 function sheetCopyTo(s) {
   const tot = s.items.reduce((a, e) => ({ k: a.k + e.k, p: a.p + e.p }), { k: 0, p: 0 });
   const chips = [[today(), 'Today'], [addDays(today(), 1), 'Tomorrow'], [addDays(today(), -1), 'Yesterday']];
@@ -1956,6 +2039,18 @@ const A = {
   editTargets() { const t = S.core.targets; pushSheet({ type: 'targets', kcal: t.kcal, protein: t.protein }); },
   tgSave() { const s = topSheet(); const k = num(s.kcal); const p = num(s.protein); const fl = profile().sex === 'male' ? 1500 : 1200; if (k < fl) { toast(`Base calories can't go below ${fl}`); return; } setTargetsFromMacros(k, p); save('core'); toast('Targets saved'); closeSheets(); },
   tgReset() { const t = calcTargets(profile()); Object.assign(S.core.targets, t, { calc: t.kcal }); save('core'); toast("Using Mizan's estimate"); closeSheets(); },
+  whatsNewOpen() { pushSheet({ type: 'whatsNew', since: (CHANGELOG[1] || {}).v || '' }); },
+  toggleRace() {
+    const st = S.core.settings;
+    if (st.race && st.race.date) { st.race = null; save('core'); render(); toast('Carb loading turned off'); return; }
+    pushSheet({ type: 'race', date: '', name: '' });
+  },
+  raceEdit() { const r = S.core.settings.race || {}; pushSheet({ type: 'race', date: r.date || '', name: r.name || '' }); },
+  raceSave() {
+    const s = topSheet(); if (!/^\d{4}-\d{2}-\d{2}$/.test(s.date || '') || s.date < today()) { toast('Pick a race date from today on'); return; }
+    S.core.settings.race = { date: s.date, name: (s.name || '').trim() }; save('core'); closeSheets();
+    const start = addDays(s.date, -7); toast(start <= today() ? 'Carb loading is on from today' : 'Carb loading starts ' + dayLabel(start));
+  },
   toggleMaint() { S.core.settings.maintenance = !S.core.settings.maintenance; save('core'); render(); },
   accent(d) { S.core.settings.accent = d.a; save('core'); render(); },
   async exportCsv() {
@@ -2029,6 +2124,7 @@ const A = {
     const t = d.__t || calc; const kcal = num(t.kcal) || calc.kcal; const prot = num(t.protein) || calc.protein;
     const fl = calc.floor; const firstTime = !profile();
     S.core.profile = p;
+    if (firstTime) S.core.settings.seenVersion = VERSION; // brand-new users don't need release notes
     S.core.targets = Object.assign({}, calc, { calc: calc.kcal });
     setTargetsFromMacros(Math.max(kcal, p.pregnant ? calc.maint : fl), prot);
     if (firstTime || !S.core.weights[today()]) { if (firstTime) S.core.weights[today()] = r1(p.weight); }
@@ -2065,6 +2161,7 @@ const IN = {
   },
   qaF(el) { topSheet()[el.dataset.f] = el.value; },
   feP(el) { topSheet().pasteText = el.value; },
+  raceF(el) { const s = topSheet(); s[el.dataset.f] = el.value; if (el.dataset.f === 'date') renderSheet(); },
   ctDate(el) {
     const s = topSheet(); if (!el.value) return; s.to = el.value;
     document.querySelectorAll('#ctChips .chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === s.to)));
@@ -2166,8 +2263,8 @@ document.addEventListener('visibilitychange', () => {
   // The app can stay open in the background for days: move "Today" to the real date and check for a new Sunday summary.
   if (S.ui.phase === 'app' && S.ui.lastToday && S.ui.lastToday !== today() && S.ui.day === S.ui.lastToday) S.ui.day = today();
   S.ui.lastToday = today();
-  setTimeout(maybeWeekly, 0);
-  if (S.ui.phase === 'app' && Store.hh && !Store.pending()) Store.loadAll().then(() => { softRender(); stravaAuto(); setTimeout(maybeWeekly, 0); }, () => {});
+  setTimeout(maybePopups, 0);
+  if (S.ui.phase === 'app' && Store.hh && !Store.pending()) Store.loadAll().then(() => { softRender(); stravaAuto(); setTimeout(maybePopups, 0); }, () => {});
 });
 
 document.addEventListener('submit', async (ev) => {

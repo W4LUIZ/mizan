@@ -243,6 +243,12 @@ label.f { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font
 .meal-mac span { display: inline-flex; align-items: center; gap: 4px; } .meal-mac b { color: var(--fg); font-weight: 800; }
 .meal-mac i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
 .ri-state { flex-basis: 100%; display: flex; align-items: center; gap: 6px; margin-top: 6px; } .seg.mini { background: var(--card2); min-height: 0; } .seg.mini button { padding: 5px 8px; font-size: 13px; min-height: 32px; }
+.race-banner { background: linear-gradient(135deg, color-mix(in srgb, var(--c) 22%, var(--card)), var(--card)); border: 1px solid color-mix(in srgb, var(--c) 35%, transparent); }
+.wn-rel { display: flex; flex-direction: column; gap: 10px; }
+.wn-item { display: flex; gap: 12px; align-items: flex-start; background: var(--card); border-radius: 16px; padding: 12px; }
+.wn-item.small { padding: 8px 10px; }
+.wn-emoji { font-size: 24px; line-height: 1.1; } .wn-item.small .wn-emoji { font-size: 18px; }
+.wn-older summary { cursor: pointer; color: var(--muted); padding: 6px 0; } .wn-older .wn-rel { margin-top: 8px; }
 @keyframes scanline { from { transform: translateY(-28px); } to { transform: translateY(28px); } }
 @media (prefers-reduced-motion: reduce) { .scanframe::after { animation: none; } }
 .loading { min-height: 60vh; display: grid; place-items: center; color: var(--muted); }
@@ -259,10 +265,10 @@ form { margin: 0; }
 <div id="sheet" class="sheet" role="dialog" aria-modal="true" hidden></div>
 <div id="toast" class="toast" hidden></div>
 
-<script src="supabase.js?v=2026-12-01.1"></script>
-<script src="config.js?v=2026-12-01.1"></script>
-<script src="foods.js?v=2026-12-01.1"></script>
-<script src="label.js?v=2026-12-01.1"></script>
-<script src="app.js?v=2026-12-01.1"></script>
+<script src="supabase.js?v=2026-12-03.1"></script>
+<script src="config.js?v=2026-12-03.1"></script>
+<script src="foods.js?v=2026-12-03.1"></script>
+<script src="label.js?v=2026-12-03.1"></script>
+<script src="app.js?v=2026-12-03.1"></script>
 </body>
 </html>
